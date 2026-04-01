@@ -1,0 +1,165 @@
+:root {
+  color-scheme: light;
+  font-family: "Avenir Next", "Helvetica Neue", sans-serif;
+  background:
+    radial-gradient(circle at top, #1f3342 0%, #101820 48%, #081017 100%);
+  color: #ebf4ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  min-height: 100%;
+  width: 100%;
+}
+
+body {
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+#app {
+  position: relative;
+}
+
+.lab-shell {
+  position: relative;
+}
+
+.app-canvas {
+  display: block;
+  height: 100vh;
+  width: 100vw;
+}
+
+.hud {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  top: max(12px, env(safe-area-inset-top));
+  z-index: 10;
+  max-width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  border: 2px solid rgba(187, 218, 248, 0.36);
+  border-radius: 18px;
+  background: rgba(12, 22, 30, 0.82);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.32);
+  overflow: auto;
+  padding: 12px;
+  backdrop-filter: blur(10px);
+}
+
+.hud-title {
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.hud-subtitle,
+.hud-status,
+.hud-stats,
+.hud-result,
+.hud-shake {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
+
+.hud-settings {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.hud-tuning {
+  display: grid;
+  gap: 8px;
+}
+
+.hud-field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.hud-fixed-kind {
+  font-size: 0.76rem;
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+.hud-select,
+.hud-range {
+  width: 100%;
+}
+
+.hud-select {
+  appearance: none;
+  border: 2px solid #87a7c4;
+  border-radius: 14px;
+  background: #172734;
+  color: #ebf4ff;
+  font: inherit;
+  padding: 10px 12px;
+}
+
+.hud-count {
+  font-size: 0.68rem;
+  opacity: 0.82;
+}
+
+.hud-range {
+  accent-color: #6aa6dd;
+}
+
+.hud-controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.hud-button {
+  appearance: none;
+  border: 2px solid #87a7c4;
+  border-radius: 999px;
+  background: #1f3444;
+  color: #ebf4ff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 7px 11px;
+}
+
+.hud-button-primary {
+  background: #4f87b8;
+  color: #f5fbff;
+}
+
+.lab-panel {
+  max-width: min(280px, calc(100vw - 24px));
+}
+
+.lab-link {
+  color: #9bc9f7;
+  display: inline-block;
+  font-size: 0.75rem;
+  margin-top: 10px;
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .hud {
+    right: max(16px, env(safe-area-inset-right));
+    max-width: none;
+  }
+
+  .hud-controls {
+    flex-wrap: wrap;
+  }
+}
