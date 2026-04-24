@@ -1,51 +1,93 @@
+import { forceD6Value, isCheatEnabledForVolume } from '../core/cheat';
 import { ShakeController } from '../input/ShakeController';
-import { resolveDiceValue } from '../core/resultResolver';
+import { VolumeController } from '../input/VolumeController';
+import { FaceRemapRollPlayer } from '../remap/FaceRemapRollPlayer';
+import { PrerollSimulator } from '../remap/PrerollSimulator';
 import { createHud } from '../ui/createHud';
-import { PhysicsWorld } from '../physics/PhysicsWorld';
-import { SceneView } from '../render/SceneView';
 
-type AppPhase = 'ready' | 'rolling' | 'settled';
+type AppPhase = 'booting' | 'ready' | 'charging' | 'rolling';
+const CHEAT_EVENT_NAME = 'dice-cheat-change';
 
 export class DiceApp {
   private readonly hud = createHud();
-  private readonly physics = new PhysicsWorld();
-  private readonly sceneView = new SceneView();
-  private readonly shakeController = new ShakeController({
-    onShake: () => this.triggerRoll('Shake roll'),
-    onStatusChange: (status) => this.hud.setShakeStatus(status),
+  private readonly simulator = new PrerollSimulator();
+  private readonly volumeController = new VolumeController();
+  private readonly player = new FaceRemapRollPlayer({
+    onRollStart: ({ baseTopValue, targetValue, clipId }) => {
+      this.hud.setPrepStatus(`Used hidden clip ${clipId}. Physical settle ${baseTopValue} -> visible target ${targetValue}.`);
+      this.hud.setRollDebug({ base: baseTopValue, target: targetValue, clipId });
+    },
+    onSettle: ({ actualPhysicalFace, visibleValue, mappingApplied, targetValue, baseTopValue, clipId }) => {
+      this.hud.setSettleDebug({
+        base: baseTopValue,
+        target: targetValue,
+        actual: actualPhysicalFace,
+        visible: visibleValue,
+        mappingApplied,
+        clipId,
+      });
+    },
   });
-  private lastFrameTime = 0;
-  private animationFrame = 0;
-  private phase: AppPhase = 'ready';
+  private readonly shakeController = new ShakeController({
+    onShake: () => {
+      void this.triggerRoll('Shake roll');
+    },
+    onStatusChange: (status, detail) => this.hud.setShakeStatus(detail ? `${status} · ${detail}` : status),
+    canTriggerShake: () => this.phase === 'ready',
+  });
+  private unsubscribeState: (() => void) | null = null;
+  private unsubscribeVolume: (() => void) | null = null;
+  private settleTimer: number | null = null;
+  private phase: AppPhase = 'booting';
+  private cheatEnabled = true;
 
   constructor(private readonly root: HTMLDivElement) {}
 
   async mount() {
     this.root.innerHTML = '';
-    this.root.append(this.sceneView.canvas, this.hud.element);
+    this.root.append(this.player.canvas, this.hud.element);
 
-    await this.physics.initialize();
-    this.sceneView.initialize();
-    this.sceneView.setSceneBounds(this.physics.getBoundsSize());
-    this.sceneView.attachBodies(this.physics.getDiceBodies());
-    this.hud.syncConfig(this.physics.getConfig());
-    this.hud.syncTuning(this.physics.getTuning());
-    this.hud.setDiceCount(this.physics.getDiceBodies().length);
+    this.player.mount();
+    this.player.reset();
+    this.hud.showLanding();
 
-    this.hud.onConfigChange((config) => {
-      this.physics.rebuildDice(config);
-      this.sceneView.attachBodies(this.physics.getDiceBodies());
-      this.hud.setDiceCount(this.physics.getDiceBodies().length);
-      this.hud.setResult([]);
-      this.phase = 'ready';
-      this.hud.setStatus('Ready');
+    this.unsubscribeState = this.simulator.onStateChange((snapshot) => {
+      if (snapshot.ready && snapshot.nextId) {
+        const suffix = snapshot.preparing ? ' Next hidden roll is already being refilled.' : '';
+        this.hud.setPrepStatus(`Next hidden roll ready: ${snapshot.nextId}.${suffix}`);
+        return;
+      }
+
+      this.hud.setPrepStatus(snapshot.preparing ? 'Preparing next hidden roll...' : 'Hidden roll queue is empty.');
+    });
+    this.unsubscribeVolume = this.volumeController.onChange(({ value, source, eventCount, lastRawValue }) => {
+      this.hud.syncVolume(value, source, { eventCount, lastRawValue });
+      if (source === 'native' && !isCheatEnabledForVolume(value)) {
+        this.cheatEnabled = false;
+        this.hud.syncCheat(false);
+      }
     });
 
-    this.hud.onRoll(() => this.triggerRoll('Rolling...'));
+    this.hud.onRollHold(() => {
+      if (this.phase !== 'ready') {
+        return;
+      }
+      this.phase = 'charging';
+      this.hud.setResult([]);
+      this.hud.setStatus('Hold to spin');
+      this.player.startHoldSpin();
+    }, () => {
+      if (this.phase !== 'charging') {
+        return;
+      }
+      void this.triggerRoll('Rolling...');
+    });
 
     this.hud.onReset(() => {
-      this.physics.resetDice();
+      this.clearSettleTimer();
       this.phase = 'ready';
+      this.shakeController.setRolling(false);
+      this.player.reset();
       this.hud.setResult([]);
       this.hud.setStatus('Ready');
     });
@@ -54,58 +96,88 @@ export class DiceApp {
       await this.shakeController.enable();
     });
 
-    this.hud.onTuningChange((tuning) => {
-      this.physics.updateTuning(tuning);
+    this.hud.onCheatToggle((enabled) => {
+      this.cheatEnabled = enabled;
+    });
+
+    this.hud.onVolumeInput((value) => {
+      this.volumeController.setMockVolume(value);
     });
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener(CHEAT_EVENT_NAME, this.handleNativeCheat as EventListener);
     this.handleResize();
-    this.hud.setStatus('Ready');
+    this.hud.setStatus('Loading');
     this.hud.setShakeStatus('idle');
-    this.animationFrame = requestAnimationFrame(this.animate);
+
+    const introPromise = this.player.playIntro();
+    await Promise.all([
+      this.volumeController.initialize(),
+      this.simulator.initialize().then(() => this.simulator.prime()),
+      introPromise,
+    ]);
+
+    this.phase = 'ready';
+    this.hud.hideLanding();
+    this.hud.setStatus('Ready');
+  }
+
+  dispose() {
+    this.clearSettleTimer();
+    this.unsubscribeState?.();
+    this.unsubscribeVolume?.();
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener(CHEAT_EVENT_NAME, this.handleNativeCheat as EventListener);
+    this.shakeController.dispose();
+    this.volumeController.dispose();
+    this.player.dispose();
   }
 
   private readonly handleResize = () => {
-    this.sceneView.resize(window.innerWidth, window.innerHeight);
+    this.player.resize(window.innerWidth, window.innerHeight);
   };
 
-  private readonly animate = (time: number) => {
-    const deltaSeconds = this.lastFrameTime === 0 ? 1 / 60 : Math.min((time - this.lastFrameTime) / 1000, 1 / 20);
-    this.lastFrameTime = time;
-
-    this.physics.step(deltaSeconds);
-    this.sceneView.syncFromPhysics();
-    this.sceneView.render();
-    this.hud.setVelocity(this.physics.getAverageSpeed());
-
-    if (this.phase === 'rolling' && this.physics.isSettled()) {
-      const results = this.physics.getDiceBodies().map((die) =>
-        resolveDiceValue(die.kind, die.rigidBody.rotation()),
-      );
-      this.physics.finishRoll();
-      this.hud.setResult(results);
-      this.hud.setStatus('Settled');
-      this.phase = 'settled';
-    }
-
-    this.animationFrame = requestAnimationFrame(this.animate);
-  };
-
-  dispose() {
-    cancelAnimationFrame(this.animationFrame);
-    window.removeEventListener('resize', this.handleResize);
-    this.shakeController.dispose();
-    this.sceneView.dispose();
-  }
-
-  private triggerRoll(status: string) {
-    if (this.phase === 'rolling') {
+  private readonly handleNativeCheat = (event: Event) => {
+    const customEvent = event as CustomEvent<{ enabled?: boolean }>;
+    const enabled = customEvent.detail?.enabled;
+    if (typeof enabled !== 'boolean') {
       return;
     }
 
-    this.physics.rollDice(this.hud.getVolumeBias());
+    const nextEnabled = enabled && isCheatEnabledForVolume(this.volumeController.getValue());
+    this.cheatEnabled = nextEnabled;
+    this.hud.syncCheat(nextEnabled);
+  };
+
+  private async triggerRoll(status: string) {
+    if (this.phase === 'rolling' || this.phase === 'booting') {
+      return;
+    }
+
     this.phase = 'rolling';
+    this.shakeController.setRolling(true);
+    this.clearSettleTimer();
     this.hud.setResult([]);
     this.hud.setStatus(status);
+
+    const clip = await this.simulator.consumePreparedClip();
+    const volume = this.volumeController.getValue();
+    const shouldCheat = this.cheatEnabled && isCheatEnabledForVolume(volume);
+    const targetValue = shouldCheat ? forceD6Value(volume) : clip.settledFace;
+    const duration = this.player.play(clip, targetValue);
+    this.settleTimer = window.setTimeout(() => {
+      this.hud.setResult([targetValue]);
+      this.hud.setStatus('Settled');
+      this.phase = 'ready';
+      this.shakeController.setRolling(false);
+      this.settleTimer = null;
+    }, duration + 40);
+  }
+
+  private clearSettleTimer() {
+    if (this.settleTimer !== null) {
+      window.clearTimeout(this.settleTimer);
+      this.settleTimer = null;
+    }
   }
 }

@@ -2,6 +2,7 @@ node_modules/
 dist/
 .DS_Store
 .codex/
+.claude/
 
 *.log
 npm-debug.log*
@@ -16,3 +17,7 @@ pnpm-debug.log*
 .vite/
 .idea/
 .vscode/
+
+# Xcode user-specific data
+**/xcuserdata/
+**/*.xcuserstate

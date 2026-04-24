@@ -1,0 +1,47 @@
+name: DiceIOSApp
+options:
+  bundleIdPrefix: com.zangnangames
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_VERSION: 5.10
+    IPHONEOS_DEPLOYMENT_TARGET: 17.0
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  DiceIOSApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DiceIOSApp
+        excludes:
+          - WebBundle
+    resources:
+      - path: DiceIOSApp/Resources
+    postBuildScripts:
+      - name: Copy WebBundle
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/DiceIOSApp/WebBundle/index.html
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WebBundle/index.html
+        script: |
+          if [ -d "${SRCROOT}/DiceIOSApp/WebBundle" ]; then
+            mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WebBundle"
+            rsync -a --delete "${SRCROOT}/DiceIOSApp/WebBundle/" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WebBundle/"
+          fi
+    info:
+      path: DiceIOSApp/Resources/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+    settings:
+      base:
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        PRODUCT_BUNDLE_IDENTIFIER: com.zangnangames.diceios
+        PRODUCT_NAME: DiceIOSApp
+        GENERATE_INFOPLIST_FILE: false
