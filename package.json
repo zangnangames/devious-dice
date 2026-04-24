@@ -4,8 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build",
+    "build:ios:web": "npm run build && mkdir -p ios/DiceIOSApp/WebBundle && rsync -a --delete dist/ ios/DiceIOSApp/WebBundle/",
+    "build:ios:project": "cd ios && xcodegen generate",
+    "archive:ios": "npm run build:ios:web && npm run build:ios:project && cd ios && xcodebuild -project DiceIOSApp.xcodeproj -scheme DiceIOSApp -configuration Release -archivePath build/DiceIOSApp.xcarchive archive",
+    "export:ios:appstore": "cd ios && xcodebuild -exportArchive -archivePath build/DiceIOSApp.xcarchive -exportOptionsPlist ExportOptions-AppStore.plist -exportPath build/export",
     "preview": "vite preview"
   },
   "dependencies": {
